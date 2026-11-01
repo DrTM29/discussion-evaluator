@@ -73,6 +73,8 @@
   .phrasebox h3{margin:0 0 4px;font-size:16px}
   .goal{font-family:ui-sans-serif,system-ui,sans-serif;font-size:13px;color:var(--brand);font-weight:600;margin-bottom:10px}
   .qbox{background:var(--brand);color:#fff;border-radius:8px;padding:12px 14px;margin:0 0 12px}
+  .locknote{font-family:ui-sans-serif,system-ui,sans-serif;font-size:14px;border-radius:8px;padding:12px 14px;margin:0 0 12px}
+  .locknote.locked{background:#fdf3e3;border:1px solid #eccf9a;color:#7a541a}
   .qlabel{font-family:ui-sans-serif,system-ui,sans-serif;font-size:11px;letter-spacing:.08em;text-transform:uppercase;opacity:.85;margin-bottom:3px}
   .qtext{font-size:16px;font-weight:600;line-height:1.35}
   .phrasebox ul{margin:8px 0 0;padding-left:18px}
@@ -591,6 +593,34 @@ function subscribeSession(cls,cb){
   return ()=>{ cancelled=true; if(realUnsub){ try{ realUnsub(); }catch(e){} } if(pollIv){ clearInterval(pollIv); } };
 }
 
+/* ---- Unit lock: one "open unit" per class, set by the teacher. Students can
+   record only the open unit; everything else is locked. Stored in its own
+   per-class doc in Firebase so it reaches every student in real time. ---- */
+function lockDocId(cls){ return '_lock_'+cls; }
+async function writeOpenUnit(cls, unit){ await ready;
+  const data={ openUnit: unit||'', updatedAt: Date.now() };
+  if(useFB){ await db.collection(COL).doc(lockDocId(cls)).set(data,{merge:false}); return; }
+  localStorage.setItem(COL+'/'+lockDocId(cls), JSON.stringify(data));
+}
+async function readOpenUnit(cls){ await ready;
+  try{
+    if(useFB){ const d=await db.collection(COL).doc(lockDocId(cls)).get(); return d.exists?(d.data().openUnit||''):''; }
+    const s=localStorage.getItem(COL+'/'+lockDocId(cls)); return s?(JSON.parse(s).openUnit||''):'';
+  }catch(e){ return ''; }
+}
+function subscribeOpenUnit(cls,cb){
+  let realUnsub=null, pollIv=null, cancelled=false;
+  (async()=>{
+    await ready; if(cancelled) return;
+    if(useFB && db){
+      try{ realUnsub = db.collection(COL).doc(lockDocId(cls)).onSnapshot(s=>cb(s.exists?(s.data().openUnit||''):''), ()=>{}); return; }catch(e){}
+    }
+    pollIv=setInterval(async()=>{ try{ cb(await readOpenUnit(cls)); }catch(e){} },2000);
+    try{ cb(await readOpenUnit(cls)); }catch(e){}
+  })();
+  return ()=>{ cancelled=true; if(realUnsub){ try{ realUnsub(); }catch(e){} } if(pollIv){ clearInterval(pollIv); } };
+}
+
 async function hash(s){
   const buf=await crypto.subtle.digest('SHA-256', new TextEncoder().encode('gidisc::'+s));
   return [...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,'0')).join('');
@@ -645,8 +675,11 @@ function clearSessionWatchers(){
   if(typeof tSessUnsub!=='undefined' && tSessUnsub){ try{ tSessUnsub(); }catch(e){} tSessUnsub=null; }
   if(typeof tSessTick!=='undefined' && tSessTick){ clearInterval(tSessTick); tSessTick=null; }
   if(typeof rosterTimer!=='undefined' && rosterTimer){ clearInterval(rosterTimer); rosterTimer=null; }
+  if(typeof studentLockUnsub!=='undefined' && studentLockUnsub){ try{ studentLockUnsub(); }catch(e){} studentLockUnsub=null; }
+  if(typeof teacherLockUnsub!=='undefined' && teacherLockUnsub){ try{ teacherLockUnsub(); }catch(e){} teacherLockUnsub=null; }
 }
 function viewLogin(){ clearSessionWatchers(); hideAll(); show($('loginCard')); hide($('whoami')); hide($('returnBtn')); S=null; $('loginMsg').textContent=''; $('pw').value=''; }
+let studentLockUnsub=null;
 function viewStudent(){
   hideAll(); show($('recordCard')); show($('resultsCard')); show($('whoami'));
   $('whoName').textContent=S.sn; $('whoTeacher').textContent=' · '+CLASSMETA[S.cls];
@@ -654,6 +687,34 @@ function viewStudent(){
   show($('returnBtn'));   // quick way back to the sign-in screen (no full sign-out needed)
   $('resultsTitle').textContent='Your evaluations';
   fillUnits(S.cls); setPrompt(S.cls); renderPhrases(); showMyResults();
+  // Watch which unit the teacher has opened; students may only record that one.
+  if(studentLockUnsub){ try{ studentLockUnsub(); }catch(e){} studentLockUnsub=null; }
+  studentLockUnsub = subscribeOpenUnit(S.cls, applyStudentLock);
+}
+// Restrict the student to the teacher's open unit. If none is open, recording
+// is disabled with a clear message; students can still view past results.
+function applyStudentLock(openUnit){
+  const sel=$('unit'), rec=$('recBtn'), mic=$('micCheckBtn');
+  if(!sel) return;
+  const allowed=unitsForClass(S?S.cls:'wed2');
+  const box=$('lockNote') || (function(){ const d=document.createElement('div'); d.id='lockNote'; d.className='locknote'; sel.parentNode.insertBefore(d, sel); return d; })();
+  if(openUnit && allowed.indexOf(openUnit)>=0){
+    // one unit open → show only it, selected and locked
+    sel.innerHTML='';
+    const o=document.createElement('option'); o.value=openUnit; o.textContent=unitLabel(openUnit); sel.appendChild(o);
+    sel.value=openUnit; sel.disabled=true;
+    hide(box);
+    if(rec){ rec.disabled=false; }
+    if(mic){ mic.disabled=false; }
+    renderPhrases();
+  }else{
+    // nothing open → lock everything
+    sel.disabled=true;
+    box.className='locknote locked'; show(box);
+    box.innerHTML='🔒 <b>No unit is open right now.</b> Your teacher will open the unit during class. You can record once a unit is open.';
+    if(rec){ rec.disabled=true; }
+    if(mic){ mic.disabled=true; }
+  }
 }
 function previewStudent(cls){
   S={ id:'preview_'+cls, cls, sn:'PREVIEW', doc:{cls, sn:'PREVIEW', evals:[]}, preview:true };
@@ -662,6 +723,10 @@ function previewStudent(cls){
   $('logoutBtn').textContent='‹ Back to dashboard';
   hide($('returnBtn'));   // preview already uses the button above to return to the dashboard
   $('resultsTitle').textContent='Preview evaluations (this session only)';
+  // preview ignores the lock so the teacher can try any unit
+  const sel=$('unit'); if(sel) sel.disabled=false;
+  const ln=$('lockNote'); if(ln) hide(ln);
+  const rb=$('recBtn'); if(rb) rb.disabled=false; const mb=$('micCheckBtn'); if(mb) mb.disabled=false;
   fillUnits(cls); setPrompt(cls); renderPhrases(); showMyResults();
 }
 
@@ -1346,9 +1411,47 @@ async function renderTeacher(cls){
       ${SHEET_URL?`<button class="ghost" onclick="exportClassToSheet('${cls}')">⬆ Export this class to Sheet</button><span class="hint" id="exportMsg" style="margin:0"></span>`:''}
       <span class="hint" id="dlMsg" style="margin:0"></span><span class="hint" id="bfMsg" style="margin:0"></span>
     </div>
+    <div class="subcard" id="lockPanel" style="margin:0 0 14px">
+      <label>Open unit for ${CLASSMETA[cls]} — students can record only the unit you open</label>
+      <div class="row" style="align-items:flex-end">
+        <div style="flex:1 1 auto">
+          <select id="lockSel">
+            <option value="">🔒 None — all units locked</option>
+            ${unitsForClass(cls).map(u=>`<option value="${u}">Open: ${esc(unitLabel(u))}</option>`).join('')}
+          </select>
+        </div>
+        <div style="flex:0 0 auto;display:flex;align-items:flex-end">
+          <button id="lockApplyBtn" onclick="teacherSetOpenUnit('${cls}')">Apply</button>
+        </div>
+      </div>
+      <p class="hint" id="lockMsg" style="margin:8px 0 0">Loading current status…</p>
+    </div>
     <div id="rosterArea"></div>`;
   renderRoster(cls, docs);
   startRosterAutoRefresh(cls);
+  watchTeacherLock(cls);
+}
+
+/* ---- teacher: live view + control of the open unit ---- */
+let teacherLockUnsub=null, teacherLockCurrent='';
+function watchTeacherLock(cls){
+  if(teacherLockUnsub){ try{ teacherLockUnsub(); }catch(e){} teacherLockUnsub=null; }
+  teacherLockUnsub = subscribeOpenUnit(cls, openUnit=>{
+    teacherLockCurrent = openUnit||'';
+    const sel=$('lockSel'), msg=$('lockMsg');
+    if(sel && document.activeElement!==sel) sel.value=teacherLockCurrent;  // don't fight the teacher mid-change
+    if(msg){
+      if(teacherLockCurrent){ msg.className='hint'; msg.innerHTML='✅ <b>Open now:</b> '+esc(unitLabel(teacherLockCurrent))+' — students can record this unit.'; }
+      else { msg.className='hint'; msg.innerHTML='🔒 <b>All units locked.</b> Students cannot record until you open a unit.'; }
+    }
+  });
+}
+async function teacherSetOpenUnit(cls){
+  const sel=$('lockSel'), msg=$('lockMsg'); if(!sel) return;
+  const u=sel.value||'';
+  if(msg){ msg.className='hint'; msg.textContent='Updating…'; }
+  try{ await writeOpenUnit(cls, u); if(msg) msg.textContent = u? 'Opened '+unitLabel(u)+' ✓' : 'All units locked ✓'; }
+  catch(e){ if(msg){ msg.className='hint'; msg.textContent='Could not update — check your connection and try again.'; } }
 }
 
 // Build the roster summary + table for a class from its loaded docs.
