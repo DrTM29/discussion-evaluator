@@ -75,6 +75,7 @@
   .qbox{background:var(--brand);color:#fff;border-radius:8px;padding:12px 14px;margin:0 0 12px}
   .locknote{font-family:ui-sans-serif,system-ui,sans-serif;font-size:14px;border-radius:8px;padding:12px 14px;margin:0 0 12px}
   .locknote.locked{background:#fdf3e3;border:1px solid #eccf9a;color:#7a541a}
+  .locknote.test{background:#eef3ff;border:1px solid #b9ccf5;color:#28407a}
   .qlabel{font-family:ui-sans-serif,system-ui,sans-serif;font-size:11px;letter-spacing:.08em;text-transform:uppercase;opacity:.85;margin-bottom:3px}
   .qtext{font-size:16px;font-weight:600;line-height:1.35}
   .phrasebox ul{margin:8px 0 0;padding-left:18px}
@@ -211,16 +212,10 @@
       <button class="secondary" id="micCheckBtn">🎧 Mic check</button>
       <button class="secondary hidden" id="pauseBtn">Pause</button>
       <button class="secondary hidden" id="stopBtn">Stop</button>
-      <span id="timer" class="timer">5:00</span>
-      <label style="font-family:ui-sans-serif,system-ui,sans-serif;font-size:13px;color:var(--muted);display:inline-flex;align-items:center;gap:6px;margin:0">
-        Length
-        <select id="timerLen" style="width:auto;padding:4px 8px;font-size:13px">
-          <option value="180">3 min</option>
-          <option value="300" selected>5 min</option>
-          <option value="420">7 min</option>
-          <option value="600">10 min</option>
-        </select>
-      </label>
+      <span id="timer" class="timer">3:00</span>
+      <span style="font-family:ui-sans-serif,system-ui,sans-serif;font-size:13px;color:var(--muted)">3 min</span>
+      <!-- fixed length: always 3 minutes -->
+      <select id="timerLen" class="hidden"><option value="180" selected>3 min</option></select>
       <span class="reclive" id="recLive"></span>
     </div>
     <div id="meterWrap" class="meterwrap hidden">
@@ -283,17 +278,38 @@ const SHEET_URL = "https://script.google.com/macros/s/AKfycbwq0gxJhZcYSm8WjOKBUd
 /* ============================================================ */
 
 const ROSTERS = {"wed2": ["26410064", "26410087", "26410183", "26411080", "26411173", "26412033", "26412067", "26412100", "26412112", "26413057", "26413086", "26413145", "26414005", "26414192", "26415095", "26416030", "26416157", "26416203", "26417075", "26417083", "26418152", "26418171", "26418188", "26419048"], "fri1": ["25KS1143", "26KS1020", "26KS1022", "26KS1029", "26KS1037", "26KS1038", "26KS1041", "26KS1043", "26KS1050", "26KS1052", "26KS1062", "26KS1071", "26KS1074", "26KS1079", "26KS1081", "26KS1137", "26KS1145", "26KS1162", "26KS1192", "26KS1194", "26KS1215", "26KS1260"]};
-const CLASSMETA = {"wed2": "Wed 2", "fri1": "Fri 1", "fri5": "Fri 5", "test": "Test"};
+// Top-level classes only. Tests are MODES within a class (see TESTS below), not
+// separate classes.
+const CLASSMETA = {"wed2": "Wed 2", "fri1": "Fri 1", "fri5": "Fri 5"};
 ROSTERS["fri5"] = ["1W241093","1W242236","1W252069","1W252092","1W252103","1W252112","1W252116","1W252136","1W252183","1W252221","1W252234","1W252237","1Y23B065","1Y24F137","1Y25D031","1Y25D033","1Y25D051","1Y25D062","1Y25D075","1Y25D084","1Y25D096","1Y25D102","1Y25D104","1Y25D108","1Y25D111","1Y25D121","1Y25D128","1Y25D141"];
-// Sandbox class for the teacher to try the tool without affecting student records.
-// ID is uppercase because login uppercases the entered/selected ID.
-ROSTERS["test"] = ["TEACHER"];
 const ORDER = ["1","2","3","4","6","10","11","12","15"];
-// Which topics each class chooses from. Wed 2 & Fri 1 use the textbook units;
-// Fri 5 uses the discussion-skill phrase bank (F5-*).
-// Test class can pick from every topic (textbook units + Fri 5 activities).
-const ORDER_BY_CLASS = { wed2: ORDER, fri1: ORDER, fri5: ["F5-1","F5-2","F5-3"], test: ORDER.concat(["F5-1","F5-2","F5-3"]) };
+// Which topics each class chooses from in CLASS mode. Wed 2 & Fri 1 use the
+// textbook units; Fri 5 uses the discussion-skill phrase bank (F5-*).
+const ORDER_BY_CLASS = { wed2: ORDER, fri1: ORDER, fri5: ["F5-1","F5-2","F5-3"] };
+
+// Discussion TESTS — each is a mode within a class that offers only its 3 units
+// and is scored out of 30. 'class' mode offers all the class's units, scored /25.
+const TESTS = {
+  test1: { label:'Test 1', units:['1','2','3'] },
+  test2: { label:'Test 2', units:['4','6','10'] },
+  test3: { label:'Test 3', units:['11','12','15'] }
+};
+function isTestMode(mode){ return !!(mode && TESTS[mode]); }
+// Units available for a given class + mode.
+function unitsFor(cls, mode){ return isTestMode(mode) ? TESTS[mode].units : (ORDER_BY_CLASS[cls] || ORDER); }
+// Back-compat: default (class-mode) units for a class.
 function unitsForClass(cls){ return ORDER_BY_CLASS[cls] || ORDER; }
+
+// Per-criterion maximums and total, by mode. Tests add +2 Phrase, +2 Grammar,
+// +1 Words over the regular scale (25 → 30).
+const SCALES = {
+  regular: { pron:7, phrase:7, grammar:6, words:5, total:25 },
+  test:    { pron:7, phrase:9, grammar:8, words:6, total:30 }
+};
+function scaleForMode(mode){ return isTestMode(mode) ? SCALES.test : SCALES.regular; }
+// The max total for one evaluation: prefer its stored max; else derive from the
+// evaluation's stored mode; else assume class mode (/25).
+function evMax(ev){ return (ev && ev.max) ? ev.max : scaleForMode(ev&&ev.mode).total; }
 // Fri 5 topics aren't numbered "Units", so label them by title only.
 function unitLabel(u){ return /^F5-/.test(u) ? UNITS[u].title : ('Unit '+u+' — '+UNITS[u].title); }
 // Label a stored evaluation (works for old textbook units and Fri 5 topics).
@@ -597,23 +613,26 @@ function subscribeSession(cls,cb){
    record only the open unit; everything else is locked. Stored in its own
    per-class doc in Firebase so it reaches every student in real time. ---- */
 function lockDocId(cls){ return '_lock_'+cls; }
-async function writeOpenUnit(cls, unit){ await ready;
-  const data={ openUnit: unit||'', updatedAt: Date.now() };
+// The lock carries BOTH the open unit and the mode ('class' or a test id), so a
+// student records the right unit under the right scale (/25 class, /30 test).
+function _lockFrom(data){ return { unit:(data&&data.openUnit)||'', mode:(data&&data.mode)||'class' }; }
+async function writeOpenUnit(cls, unit, mode){ await ready;
+  const data={ openUnit: unit||'', mode: mode||'class', updatedAt: Date.now() };
   if(useFB){ await db.collection(COL).doc(lockDocId(cls)).set(data,{merge:false}); return; }
   localStorage.setItem(COL+'/'+lockDocId(cls), JSON.stringify(data));
 }
 async function readOpenUnit(cls){ await ready;
   try{
-    if(useFB){ const d=await db.collection(COL).doc(lockDocId(cls)).get(); return d.exists?(d.data().openUnit||''):''; }
-    const s=localStorage.getItem(COL+'/'+lockDocId(cls)); return s?(JSON.parse(s).openUnit||''):'';
-  }catch(e){ return ''; }
+    if(useFB){ const d=await db.collection(COL).doc(lockDocId(cls)).get(); return _lockFrom(d.exists?d.data():null); }
+    const s=localStorage.getItem(COL+'/'+lockDocId(cls)); return _lockFrom(s?JSON.parse(s):null);
+  }catch(e){ return _lockFrom(null); }
 }
 function subscribeOpenUnit(cls,cb){
   let realUnsub=null, pollIv=null, cancelled=false;
   (async()=>{
     await ready; if(cancelled) return;
     if(useFB && db){
-      try{ realUnsub = db.collection(COL).doc(lockDocId(cls)).onSnapshot(s=>cb(s.exists?(s.data().openUnit||''):''), ()=>{}); return; }catch(e){}
+      try{ realUnsub = db.collection(COL).doc(lockDocId(cls)).onSnapshot(s=>cb(_lockFrom(s.exists?s.data():null)), ()=>{}); return; }catch(e){}
     }
     pollIv=setInterval(async()=>{ try{ cb(await readOpenUnit(cls)); }catch(e){} },2000);
     try{ cb(await readOpenUnit(cls)); }catch(e){}
@@ -691,19 +710,22 @@ function viewStudent(){
   if(studentLockUnsub){ try{ studentLockUnsub(); }catch(e){} studentLockUnsub=null; }
   studentLockUnsub = subscribeOpenUnit(S.cls, applyStudentLock);
 }
-// Restrict the student to the teacher's open unit. If none is open, recording
-// is disabled with a clear message; students can still view past results.
-function applyStudentLock(openUnit){
+// Restrict the student to the teacher's open unit + mode. If none is open,
+// recording is disabled; students can still view past results.
+function applyStudentLock(lock){
+  const openUnit=(lock&&lock.unit)||'', mode=(lock&&lock.mode)||'class';
   const sel=$('unit'), rec=$('recBtn'), mic=$('micCheckBtn');
   if(!sel) return;
-  const allowed=unitsForClass(S?S.cls:'wed2');
+  if(S) S.mode = mode;                 // drives the scale (/25 class, /30 test)
+  const allowed=unitsFor(S?S.cls:'wed2', mode);
   const box=$('lockNote') || (function(){ const d=document.createElement('div'); d.id='lockNote'; d.className='locknote'; sel.parentNode.insertBefore(d, sel); return d; })();
   if(openUnit && allowed.indexOf(openUnit)>=0){
     // one unit open → show only it, selected and locked
     sel.innerHTML='';
     const o=document.createElement('option'); o.value=openUnit; o.textContent=unitLabel(openUnit); sel.appendChild(o);
     sel.value=openUnit; sel.disabled=true;
-    hide(box);
+    if(isTestMode(mode)){ box.className='locknote test'; show(box); box.innerHTML='📝 <b>'+TESTS[mode].label+'</b> is open — this recording is scored out of <b>30</b>.'; }
+    else hide(box);
     if(rec){ rec.disabled=false; }
     if(mic){ mic.disabled=false; }
     renderPhrases();
@@ -716,18 +738,28 @@ function applyStudentLock(openUnit){
     if(mic){ mic.disabled=true; }
   }
 }
-function previewStudent(cls){
-  S={ id:'preview_'+cls, cls, sn:'PREVIEW', doc:{cls, sn:'PREVIEW', evals:[]}, preview:true };
+function previewStudent(cls, mode){
+  mode = mode || teacherViewMode || 'class';
+  if(modesForClass(cls).indexOf(mode)<0) mode='class';
+  S={ id:'preview_'+cls, cls, sn:'PREVIEW', mode:mode, doc:{cls, sn:'PREVIEW', evals:[]}, preview:true };
   hideAll(); show($('recordCard')); show($('resultsCard')); show($('whoami'));
-  $('whoName').textContent='Preview'; $('whoTeacher').textContent=' · '+CLASSMETA[cls]+' — nothing is saved';
+  $('whoName').textContent='Preview'; $('whoTeacher').textContent=' · '+CLASSMETA[cls]+' · '+modeLabel(mode)+' — nothing is saved';
   $('logoutBtn').textContent='‹ Back to dashboard';
   hide($('returnBtn'));   // preview already uses the button above to return to the dashboard
   $('resultsTitle').textContent='Preview evaluations (this session only)';
-  // preview ignores the lock so the teacher can try any unit
+  // preview ignores the lock so the teacher can try any unit in this mode
   const sel=$('unit'); if(sel) sel.disabled=false;
-  const ln=$('lockNote'); if(ln) hide(ln);
+  const ln=$('lockNote');
+  if(isTestMode(mode)){ const box=ln || (function(){ const d=document.createElement('div'); d.id='lockNote'; d.className='locknote'; sel.parentNode.insertBefore(d, sel); return d; })(); box.className='locknote test'; show(box); box.innerHTML='📝 Previewing <b>'+TESTS[mode].label+'</b> — scored out of <b>30</b>.'; }
+  else if(ln) hide(ln);
   const rb=$('recBtn'); if(rb) rb.disabled=false; const mb=$('micCheckBtn'); if(mb) mb.disabled=false;
-  fillUnits(cls); setPrompt(cls); renderPhrases(); showMyResults();
+  fillUnitsFor(cls, mode); setPrompt(cls); renderPhrases(); showMyResults();
+}
+// Fill the unit dropdown for a given class + mode (preview uses this so tests show their 3 units).
+function fillUnitsFor(cls, mode){
+  const sel=$('unit'); if(!sel) return;
+  sel.innerHTML='';
+  unitsFor(cls, mode).forEach(u=>{ const o=document.createElement('option'); o.value=u; o.textContent=unitLabel(u); sel.appendChild(o); });
 }
 
 /* ------------------ login ------------------ */
@@ -748,7 +780,7 @@ async function doLogin(){
   try{ localStorage.setItem('gidisc_last', cls+'|'+sn); }catch(e){}
   viewStudent();
 }
-function logout(){ if(S && S.preview){ const c=S.cls; S=null; renderTeacher(c); return; } viewLogin(); }
+function logout(){ if(S && S.preview){ const c=S.cls, m=(S.mode||teacherViewMode||'class'); S=null; renderTeacher(c,m); return; } viewLogin(); }
 
 // Populate the topic dropdown for a given class (textbook units, or Fri 5 bank).
 function fillUnits(cls){
@@ -832,12 +864,15 @@ function meaningfulWordStats(text, unit){
 }
 
 function _fillerCount(text){ return _normP(text).trim().split(' ').filter(w=>_FILLER.has(w)).length; }
-function wordScore(text, unit){
+function wordScore(text, unit, maxW){
+  maxW = maxW || 5;
   const st = meaningfulWordStats(text, unit);
-  // Score on the amount said (your thresholds), but counting real words only —
-  // filler (um, like, yeah…) does not inflate the count.
+  // Score on the amount said, counting real words only — filler doesn't inflate it.
   const w = Math.max(0, st.raw - _fillerCount(text));
-  let s = (w>=200)?5 : (w>=120)?4 : (w>=60)?3 : 0;   // real words (filler removed)
+  // Base tiers for /5: 60→3, 120→4, 200→5. For /6 (tests) add a 280→6 top tier.
+  let s;
+  if(maxW>=6) s = (w>=280)?6 : (w>=200)?5 : (w>=120)?4 : (w>=60)?3 : 0;
+  else        s = (w>=200)?5 : (w>=120)?4 : (w>=60)?3 : 0;
   // Relevance guard: a long answer that is almost entirely off-topic probably
   // wandered from the question, so cap the effort score. Scaled to length, so a
   // genuine on-topic answer is never punished.
@@ -845,7 +880,7 @@ function wordScore(text, unit){
   if(s>0 && st.topic < expectedTopic){
     s = Math.min(s, st.topic>=1 ? 3 : 1);     // thin relevance → cap 3, none → 1
   }
-  return s;
+  return Math.min(s, maxW);
 }
 
 /* ---- Grammatical accuracy (0–6), automated estimate ----
@@ -1051,12 +1086,12 @@ let recog=null, finalText="", results=null;
 let timerInt=null, timerLeft=0, timerEndAt=0;
 function fmtTime(s){ s=Math.max(0,s|0); const m=Math.floor(s/60); const ss=s%60; return m+':'+(ss<10?'0':'')+ss; }
 function resetTimerDisplay(){
-  const sel=$('timerLen'); const secs=sel?parseInt(sel.value,10):300;
+  const sel=$('timerLen'); const secs=sel?parseInt(sel.value,10):180;
   timerLeft=secs; timerEndAt=0; const t=$('timer'); if(t){ t.textContent=fmtTime(secs); t.classList.remove('low'); }
 }
 function startTimer(overrideSecs){
   const sel=$('timerLen'); if(sel) sel.disabled=true;
-  const secs=(overrideSecs!=null?overrideSecs:(sel?parseInt(sel.value,10):300));
+  const secs=(overrideSecs!=null?overrideSecs:(sel?parseInt(sel.value,10):180));
   timerLeft=secs; timerEndAt=Date.now()+secs*1000;
   const t=$('timer'); if(t){ t.textContent=fmtTime(timerLeft); t.classList.remove('low'); }
   runTimer();
@@ -1249,6 +1284,7 @@ function finishRec(avgConf){
 
 function score(text, avgConf){
   const u = $('unit').value;
+  const SC = scaleForMode(S?S.mode:'class');   // per-criterion maxes for this mode (/25 class or /30 test)
   const low = " "+text.toLowerCase()
     .replace(/[’']/g,"'")
     .replace(/[.,!?;:"“”]/g,' ')
@@ -1262,11 +1298,11 @@ function score(text, avgConf){
   const _ownRatio = _totalW ? _ownW/_totalW : 0;
   if(!(_ownW >= 8 && _ownRatio >= 0.30)){
     results = null;
-    $('pScore').innerHTML = '—<small>/7</small>';
-    $('hScore').innerHTML = '—<small>/7</small>';
-    $('gScore').innerHTML = '—<small>/6</small>';
-    if($('wScore')) $('wScore').innerHTML = '—<small>/5</small>';
-    $('tScore').innerHTML = '—<small>/25</small>';
+    $('pScore').innerHTML = '—<small>/'+SC.pron+'</small>';
+    $('hScore').innerHTML = '—<small>/'+SC.phrase+'</small>';
+    $('gScore').innerHTML = '—<small>/'+SC.grammar+'</small>';
+    if($('wScore')) $('wScore').innerHTML = '—<small>/'+SC.words+'</small>';
+    $('tScore').innerHTML = '—<small>/'+SC.total+'</small>';
     $('foundPhrases').innerHTML = '<b>No score yet.</b> You need to give your own <b>opinions and reasons</b> — not just the discussion phrases. Speak your opinion <b>between</b> the phrases (for example, after “I strongly believe that …”, say <i>why</i>), then record again.';
     $('submitBtn').disabled = true;
     $('submitMsg').textContent = '';
@@ -1274,9 +1310,8 @@ function score(text, avgConf){
     sessionRec=false;
     return;
   }
-  // Phrase use /7: full marks for 4+ distinct target phrases, scaled below that
-  // Full 7/7 only at 5+ distinct target phrases; linear below (1≈1,2≈3,3≈4,4≈6,5+=7).
-  const phraseScore = Math.min(7, Math.round((uniqueFound.length/5)*7));
+  // Phrase use: full marks at 5+ distinct target phrases, scaled linearly below.
+  const phraseScore = Math.min(SC.phrase, Math.round((uniqueFound.length/5)*SC.phrase));
 
   // ---- Pronunciation (0–7), automated estimate ----
   // Web Speech reports a recognition-confidence per final phrase: higher
@@ -1305,25 +1340,26 @@ function score(text, avgConf){
     // fallback when confidence isn't reported: fluency proxy by words captured
     pron = wordCount>=55?7 : wordCount>=40?6 : wordCount>=28?5 : wordCount>=16?3 : wordCount>=8?2 : 1;
   }
+  // Pronunciation base scale is /7; tests also use /7, so no rescale needed.
 
-  // ---- Grammatical accuracy /6 (automated estimate) ----
-  const grammar = grammarScore(text);
-  // ---- Effort by meaningful word count /5 ----
-  const words = wordScore(text, u);
+  // ---- Grammatical accuracy (base /6, scaled to the class max) ----
+  const grammar = Math.round(grammarScore(text) / 6 * SC.grammar);
+  // ---- Effort by meaningful word count (scaled to the class max) ----
+  const words = wordScore(text, u, SC.words);
   const wc = Math.max(0, countWords(text) - _fillerCount(text)); // real words (no filler)
 
   results = {
-    unit:u, unitTitle:UNITS[u].title,
+    unit:u, unitTitle:UNITS[u].title, mode:(S&&S.mode)||'class',
     pronunciation:pron, phrase:phraseScore, grammar:grammar, words:words, wordCount:wc,
-    total:pron+phraseScore+grammar+words,
+    total:pron+phraseScore+grammar+words, max:SC.total,
     phrasesUsed:uniqueFound, transcript:text
   };
 
-  $('pScore').innerHTML = pron+'<small>/7</small>';
-  $('hScore').innerHTML = phraseScore+'<small>/7</small>';
-  $('gScore').innerHTML = grammar+'<small>/6</small>';
-  if($('wScore')) $('wScore').innerHTML = words+'<small>/5</small>';
-  $('tScore').innerHTML = (pron+phraseScore+grammar+words)+'<small>/25</small>';
+  $('pScore').innerHTML = pron+'<small>/'+SC.pron+'</small>';
+  $('hScore').innerHTML = phraseScore+'<small>/'+SC.phrase+'</small>';
+  $('gScore').innerHTML = grammar+'<small>/'+SC.grammar+'</small>';
+  if($('wScore')) $('wScore').innerHTML = words+'<small>/'+SC.words+'</small>';
+  $('tScore').innerHTML = (pron+phraseScore+grammar+words)+'<small>/'+SC.total+'</small>';
   $('foundPhrases').innerHTML = uniqueFound.length
     ? "Target phrases detected: " + uniqueFound.map(p=>`<span class="chip">${p}</span>`).join("")
     : "No target phrases detected yet — try using the phrases from the box above.";
@@ -1339,9 +1375,9 @@ function score(text, avgConf){
 async function submit(){
   if(!results || !S) return;
   const trial = ((S.doc && S.doc.evals ? S.doc.evals.length : 0) + 1); // 1st, 2nd, 3rd…
-  const ev={ ts:Date.now(), trial:trial, unit:results.unit, unitTitle:results.unitTitle,
+  const ev={ ts:Date.now(), trial:trial, unit:results.unit, unitTitle:results.unitTitle, mode:results.mode||'class',
              pron:results.pronunciation, phrase:results.phrase, grammar:results.grammar,
-             words:results.words, wordCount:results.wordCount, total:results.total,
+             words:results.words, wordCount:results.wordCount, total:results.total, max:results.max,
              phrases:results.phrasesUsed, transcript:results.transcript };
   if(S.preview){ S.doc.evals.push(ev); $('submitBtn').disabled=true; $('submitMsg').textContent='Preview — not saved.'; showMyResults(); return; }
   $('submitBtn').disabled=true; $('submitMsg').textContent='Submitting…';
@@ -1359,10 +1395,10 @@ function mirrorToSheet(ev){
       mode:'no-cors',
       headers:{'Content-Type':'text/plain;charset=utf-8'},
       body:JSON.stringify({
-        studentId:S.sn, class:(CLASSMETA[S.cls]||S.cls), trial:ev.trial,
+        studentId:S.sn, class:(CLASSMETA[S.cls]||S.cls), mode:modeLabel(evMode(ev)), trial:ev.trial,
         unit:ev.unit, unitTitle:ev.unitTitle,
         pronunciation:ev.pron, phrase:ev.phrase, grammar:ev.grammar,
-        words:ev.words, wordCount:ev.wordCount, total:ev.total,
+        words:ev.words, wordCount:ev.wordCount, total:ev.total, max:(ev.max!=null?ev.max:evMax(ev)),
         phrasesUsed:(ev.phrases||[]).join(' | '), transcript:ev.transcript
       })
     }).catch(()=>{});
@@ -1376,7 +1412,7 @@ function showMyResults(){
       <td class="num">${ordinal(o.trial)}</td>
       <td>${new Date(o.x.ts).toLocaleString('en-GB')}</td>
       <td>${esc(evUnitText(o.x.unit,o.x.unitTitle))}</td>
-      <td class="num">${o.x.pron}</td><td class="num">${o.x.phrase}</td><td class="num">${o.x.grammar!=null?o.x.grammar:'—'}</td><td class="num">${o.x.words!=null?o.x.words:'—'}</td><td class="num">${o.x.total}/25</td>
+      <td class="num">${o.x.pron}</td><td class="num">${o.x.phrase}</td><td class="num">${o.x.grammar!=null?o.x.grammar:'—'}</td><td class="num">${o.x.words!=null?o.x.words:'—'}</td><td class="num">${o.x.total}/${evMax(o.x)}</td>
     </tr>`).join('');
   body.innerHTML=`<table><thead><tr><th>Trial</th><th>When</th><th>Unit</th><th>Pron.</th><th>Phrase</th><th>Gram.</th><th>Words</th><th>Total</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
@@ -1390,84 +1426,103 @@ function teacherLogin(){
       <div style="flex:0 0 auto;display:flex;align-items:flex-end"><button id="tgo">Open</button></div></div>
     <p class="msgline" id="tmsg"></p>
     <button class="ghost" id="tback">‹ Back to student login</button>`;
-  $('tgo').onclick=()=>{ if($('tpw').value!==TEACHER_PASSWORD){ const m=$('tmsg'); m.className='msgline err'; m.textContent='Incorrect password.'; return; } renderTeacher(Object.keys(CLASSMETA)[0]); };
+  $('tgo').onclick=()=>{ if($('tpw').value!==TEACHER_PASSWORD){ const m=$('tmsg'); m.className='msgline err'; m.textContent='Incorrect password.'; return; } renderTeacher(Object.keys(CLASSMETA)[0],'class'); };
   $('tpw').addEventListener('keydown',e=>{ if(e.key==='Enter') $('tgo').click(); });
   $('tback').onclick=viewLogin;
 }
-async function renderTeacher(cls){
+// Which modes a class offers: regular "class" plus the tests, except fri5 (activities only).
+function modesForClass(cls){ return cls==='fri5' ? ['class'] : ['class','test1','test2','test3']; }
+function modeLabel(mode){ return isTestMode(mode) ? TESTS[mode].label : 'Class'; }
+async function renderTeacher(cls, mode){
+  mode = mode||'class';
+  if(modesForClass(cls).indexOf(mode)<0) mode='class';   // guard (e.g. switching to fri5)
   hideAll(); const c=$('teacherCard'); show(c); show($('whoami')); hide($('returnBtn')); $('whoName').textContent='Teacher'; $('whoTeacher').textContent=' · '+CLASSMETA[cls]; $('logoutBtn').textContent='Sign out';
   c.innerHTML='<p class="empty">Loading…</p>';
   let docs; try{ docs=await classDocs(cls); }
-  catch(e){ c.innerHTML=`<p class="empty">Couldn’t load class data. <button class="ghost" onclick="renderTeacher('${cls}')">Retry</button></p>`; return; }
-  const tabs=Object.keys(CLASSMETA).map(k=>`<button class="${k===cls?'':'secondary'}" onclick="renderTeacher('${k}')">${CLASSMETA[k]}</button>`).join(' ');
+  catch(e){ c.innerHTML=`<p class="empty">Couldn’t load class data. <button class="ghost" onclick="renderTeacher('${cls}','${mode}')">Retry</button></p>`; return; }
+  const tabs=Object.keys(CLASSMETA).map(k=>`<button class="${k===cls?'':'secondary'}" onclick="renderTeacher('${k}','class')">${CLASSMETA[k]}</button>`).join(' ');
+  const modeBtns=modesForClass(cls).map(m=>`<button class="${m===mode?'':'secondary'}" onclick="renderTeacher('${cls}','${m}')">${modeLabel(m)}</button>`).join(' ');
+  const units=unitsFor(cls, mode);
+  const sc=scaleForMode(mode);
   c.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:10px">
       <h2 style="margin:0;font-size:20px">Teacher dashboard</h2>
       <button class="ghost" onclick="viewLogin()">Sign out</button></div>
     <div class="tabs">${tabs}</div>
+    ${modesForClass(cls).length>1?`<div class="tabs" style="margin-top:-4px">${modeBtns}</div>`:''}
     <div style="margin:0 0 12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-      <button class="ghost" onclick="previewStudent('${cls}')">▸ Preview as a student</button>
+      <button class="ghost" onclick="previewStudent('${cls}','${mode}')">▸ Preview as a student${isTestMode(mode)?' ('+modeLabel(mode)+')':''}</button>
       <button class="ghost" onclick="downloadClassExcel('${cls}')">⬇ Download as Excel</button>
       <button class="ghost" onclick="backfillWordScores('${cls}')">↻ Recompute word scores</button>
       ${SHEET_URL?`<button class="ghost" onclick="exportClassToSheet('${cls}')">⬆ Export this class to Sheet</button><span class="hint" id="exportMsg" style="margin:0"></span>`:''}
       <span class="hint" id="dlMsg" style="margin:0"></span><span class="hint" id="bfMsg" style="margin:0"></span>
     </div>
     <div class="subcard" id="lockPanel" style="margin:0 0 14px">
-      <label>Open unit for ${CLASSMETA[cls]} — students can record only the unit you open</label>
+      <label>Open unit for ${CLASSMETA[cls]} · <b>${modeLabel(mode)}</b>${isTestMode(mode)?' (scored /30)':''} — students can record only the unit you open</label>
       <div class="row" style="align-items:flex-end">
         <div style="flex:1 1 auto">
           <select id="lockSel">
             <option value="">🔒 None — all units locked</option>
-            ${unitsForClass(cls).map(u=>`<option value="${u}">Open: ${esc(unitLabel(u))}</option>`).join('')}
+            ${units.map(u=>`<option value="${u}">Open: ${esc(unitLabel(u))}</option>`).join('')}
           </select>
         </div>
         <div style="flex:0 0 auto;display:flex;align-items:flex-end">
-          <button id="lockApplyBtn" onclick="teacherSetOpenUnit('${cls}')">Apply</button>
+          <button id="lockApplyBtn" onclick="teacherSetOpenUnit('${cls}','${mode}')">Apply</button>
         </div>
       </div>
       <p class="hint" id="lockMsg" style="margin:8px 0 0">Loading current status…</p>
     </div>
     <div id="rosterArea"></div>`;
-  renderRoster(cls, docs);
-  startRosterAutoRefresh(cls);
-  watchTeacherLock(cls);
+  renderRoster(cls, mode, docs);
+  startRosterAutoRefresh(cls, mode);
+  watchTeacherLock(cls, mode);
 }
 
 /* ---- teacher: live view + control of the open unit ---- */
-let teacherLockUnsub=null, teacherLockCurrent='';
-function watchTeacherLock(cls){
+let teacherLockUnsub=null, teacherLockCurrent='', teacherViewMode='class';
+function watchTeacherLock(cls, mode){
+  teacherViewMode = mode||'class';
   if(teacherLockUnsub){ try{ teacherLockUnsub(); }catch(e){} teacherLockUnsub=null; }
-  teacherLockUnsub = subscribeOpenUnit(cls, openUnit=>{
-    teacherLockCurrent = openUnit||'';
+  teacherLockUnsub = subscribeOpenUnit(cls, lock=>{
+    const openUnit=(lock&&lock.unit)||'', openMode=(lock&&lock.mode)||'class';
+    teacherLockCurrent = openUnit;
     const sel=$('lockSel'), msg=$('lockMsg');
-    if(sel && document.activeElement!==sel) sel.value=teacherLockCurrent;  // don't fight the teacher mid-change
+    // The dropdown only lists this mode's units; show the open unit if it belongs to this mode.
+    const sameMode = (openMode===teacherViewMode);
+    if(sel && document.activeElement!==sel) sel.value = (sameMode? openUnit : '');
     if(msg){
-      if(teacherLockCurrent){ msg.className='hint'; msg.innerHTML='✅ <b>Open now:</b> '+esc(unitLabel(teacherLockCurrent))+' — students can record this unit.'; }
-      else { msg.className='hint'; msg.innerHTML='🔒 <b>All units locked.</b> Students cannot record until you open a unit.'; }
+      msg.className='hint';
+      if(!openUnit){ msg.innerHTML='🔒 <b>All units locked.</b> Students cannot record until you open a unit.'; }
+      else if(sameMode){ msg.innerHTML='✅ <b>Open now:</b> '+esc(unitLabel(openUnit))+(isTestMode(openMode)?' <b>('+TESTS[openMode].label+', /30)</b>':'')+' — students can record this unit.'; }
+      else { msg.innerHTML='ℹ️ <b>'+esc(unitLabel(openUnit))+'</b> is open under <b>'+modeLabel(openMode)+'</b>. Opening a unit here will switch students to '+modeLabel(teacherViewMode)+'.'; }
     }
   });
 }
-async function teacherSetOpenUnit(cls){
+async function teacherSetOpenUnit(cls, mode){
+  mode = mode||'class';
   const sel=$('lockSel'), msg=$('lockMsg'); if(!sel) return;
   const u=sel.value||'';
   if(msg){ msg.className='hint'; msg.textContent='Updating…'; }
-  try{ await writeOpenUnit(cls, u); if(msg) msg.textContent = u? 'Opened '+unitLabel(u)+' ✓' : 'All units locked ✓'; }
+  try{ await writeOpenUnit(cls, u, mode); if(msg) msg.textContent = u? ('Opened '+unitLabel(u)+(isTestMode(mode)?' ('+TESTS[mode].label+')':'')+' ✓') : 'All units locked ✓'; }
   catch(e){ if(msg){ msg.className='hint'; msg.textContent='Could not update — check your connection and try again.'; } }
 }
 
-// Build the roster summary + table for a class from its loaded docs.
-function renderRoster(cls, docs){
+// A submission's mode, defaulting older records (no mode field) to regular class.
+function evMode(e){ return (e&&e.mode&&isTestMode(e.mode))?e.mode:'class'; }
+// Build the roster summary + table for a class + mode from its loaded docs.
+function renderRoster(cls, mode, docs){
+  mode = mode||'class';
   const area=$('rosterArea'); if(!area) return;
   const byId={}; (docs||[]).forEach(d=>byId[d.sn]=d);
   const signedIn=(docs||[]).length;
-  const units=unitsForClass(cls);          // ordered unit keys for this class
+  const units=unitsFor(cls, mode);          // ordered unit keys for this class+mode
 
-  // For each student: BEST total per unit (highest score across their attempts).
-  // bestByUnit[sn][unitKey] = that student's highest total for the unit.
+  // For each student: BEST total per unit (highest score across their attempts),
+  // counting only submissions recorded in THIS mode (class vs a given test).
   const bestByUnit={};
   let allTotals=[], bestTotals=[];
   const colBestSums={}, colBestCounts={};   // per-unit column averages (of best scores)
   (docs||[]).forEach(d=>{
-    const ev=(d.evals||[]);
+    const ev=(d.evals||[]).filter(e=>evMode(e)===mode);
     const fb={};
     ev.forEach(e=>{ const t=Number(e.total)||0; if(fb[e.unit]===undefined || t>fb[e.unit]) fb[e.unit]=t; allTotals.push(t); });
     bestByUnit[d.sn]=fb;
@@ -1478,7 +1533,8 @@ function renderRoster(cls, docs){
 
   const avg=a=>a.length?(a.reduce((x,y)=>x+y,0)/a.length):null;
   const r1=v=>v==null?'—':(Math.round(v*10)/10);
-  const fmt=v=>v==null?'—':r1(v)+'/25';
+  const _MAX=scaleForMode(mode).total;
+  const fmt=v=>v==null?'—':r1(v)+'/'+_MAX;
 
   // body rows: one column per unit (BEST score), then avg of best scores
   const bodyRows=ROSTERS[cls].map(sn=>{
@@ -1515,7 +1571,7 @@ function renderRoster(cls, docs){
   </div>`;
 
   area.innerHTML=stats
-    + `<p class="hint">${CLASSMETA[cls]} · each cell is the student’s <b>best</b> score (/25) for that unit — their highest across all attempts; columns are ${cls==='fri5'?'activities A1–A3':'units'}. The right column averages each student’s best scores; the bottom row is the class average per unit. Tap <b>View</b> for details and password controls. <span class="hint" id="rosterLive" style="color:var(--good)">· live</span></p>`
+    + `<p class="hint">${CLASSMETA[cls]} · <b>${modeLabel(mode)}</b> · each cell is the student’s <b>best</b> score (/${_MAX}) for that unit — their highest across all attempts${isTestMode(mode)?' in this test':''}; columns are ${cls==='fri5'?'activities A1–A3':'units'}. The right column averages each student’s best scores; the bottom row is the class average per unit. Tap <b>View</b> for details and password controls. <span class="hint" id="rosterLive" style="color:var(--good)">· live</span></p>`
     + `<div style="overflow-x:auto"><table class="gridtable"><thead><tr><th>Student</th>${headUnitCols}<th class="num">Avg&nbsp;(best)</th><th></th></tr></thead>`
     + `<tbody>${bodyRows}</tbody><tfoot>${footRow}</tfoot></table></div>`;
 }
@@ -1523,12 +1579,13 @@ function renderRoster(cls, docs){
 // Periodically re-fetch the class and update just the roster area, so sign-ins
 // and new evaluations appear without reloading. Stops if we leave the dashboard.
 let rosterTimer=null;
-function startRosterAutoRefresh(cls){
+function startRosterAutoRefresh(cls, mode){
+  mode = mode||'class';
   if(rosterTimer){ clearInterval(rosterTimer); rosterTimer=null; }
   rosterTimer=setInterval(async()=>{
     // only while the dashboard for this class is on screen
     if(!$('rosterArea') || $('teacherCard').classList.contains('hidden')){ clearInterval(rosterTimer); rosterTimer=null; return; }
-    try{ const docs=await classDocs(cls); renderRoster(cls, docs); }catch(e){}
+    try{ const docs=await classDocs(cls); renderRoster(cls, mode, docs); }catch(e){}
   }, 10000); // every 10s
 }
 function stopRosterAutoRefresh(){ if(rosterTimer){ clearInterval(rosterTimer); rosterTimer=null; } }
@@ -1590,10 +1647,10 @@ async function exportClassToSheet(cls){
         method:'POST', mode:'no-cors',
         headers:{'Content-Type':'text/plain;charset=utf-8'},
         body:JSON.stringify({
-          studentId:r.sn, class:(CLASSMETA[cls]||cls), trial:r.trial,
+          studentId:r.sn, class:(CLASSMETA[cls]||cls), mode:modeLabel(evMode(r.ev)), trial:r.trial,
           unit:r.ev.unit, unitTitle:r.ev.unitTitle,
           pronunciation:r.ev.pron, phrase:r.ev.phrase,
-          grammar:(r.ev.grammar!=null?r.ev.grammar:''), total:r.ev.total,
+          grammar:(r.ev.grammar!=null?r.ev.grammar:''), words:(r.ev.words!=null?r.ev.words:''), wordCount:(r.ev.wordCount!=null?r.ev.wordCount:''), total:r.ev.total, max:(r.ev.max!=null?r.ev.max:evMax(r.ev)),
           phrasesUsed:(r.ev.phrases||[]).join(' | '), transcript:r.ev.transcript
         })
       });
@@ -1611,16 +1668,16 @@ async function downloadClassExcel(cls){
   const msg=$('dlMsg');
   if(msg){ msg.className='hint'; msg.textContent='Preparing…'; }
   let docs=[]; try{ docs=await classDocs(cls); }catch(e){ if(msg) msg.textContent='Could not read class data.'; return; }
-  const header=['Timestamp','StudentID','Class','Trial','Unit','UnitTitle','Pronunciation','Phrase','Grammar','Words','WordCount','Total','PhrasesUsed','Transcript'];
+  const header=['Timestamp','StudentID','Class','Mode','Trial','Unit','UnitTitle','Pronunciation','Phrase','Grammar','Words','WordCount','Total','Max','PhrasesUsed','Transcript'];
   const rows=[header];
   docs.forEach(d=>{ (d.evals||[]).forEach((ev,i)=>{
     rows.push([
       ev.ts? new Date(ev.ts).toLocaleString('en-GB') : '',
-      d.sn, (CLASSMETA[cls]||cls), (ev.trial!=null?ev.trial:i+1),
+      d.sn, (CLASSMETA[cls]||cls), modeLabel(evMode(ev)), (ev.trial!=null?ev.trial:i+1),
       ev.unit, ev.unitTitle,
       (ev.pron!=null?ev.pron:''), (ev.phrase!=null?ev.phrase:''),
       (ev.grammar!=null?ev.grammar:''), (ev.words!=null?ev.words:''), (ev.wordCount!=null?ev.wordCount:''),
-      (ev.total!=null?ev.total:''),
+      (ev.total!=null?ev.total:''), evMax(ev),
       (ev.phrases||[]).join(' | '), (ev.transcript||'')
     ]);
   }); });
@@ -1653,7 +1710,7 @@ async function downloadClassExcel(cls){
       XLSX.utils.book_append_sheet(wb, ws1, 'Summary (best)');
       // Sheet 2: all raw submissions
       const ws=XLSX.utils.aoa_to_sheet(rows);
-      ws['!cols']=[{wch:20},{wch:12},{wch:8},{wch:6},{wch:6},{wch:22},{wch:12},{wch:8},{wch:8},{wch:7},{wch:10},{wch:8},{wch:40},{wch:60}];
+      ws['!cols']=[{wch:20},{wch:12},{wch:8},{wch:8},{wch:6},{wch:6},{wch:22},{wch:12},{wch:8},{wch:8},{wch:7},{wch:10},{wch:8},{wch:6},{wch:40},{wch:60}];
       XLSX.utils.book_append_sheet(wb, ws, 'All submissions');
       XLSX.writeFile(wb, base+'.xlsx');
       if(msg) msg.textContent='Downloaded '+(rows.length-1)+' row(s).';
@@ -1672,7 +1729,7 @@ async function downloadClassExcel(cls){
 // and recomputing the /25 total. Idempotent — safe to run more than once.
 async function backfillWordScores(cls){
   const msg=$('bfMsg');
-  if(!confirm('Recompute the word-count score for every '+CLASSMETA[cls]+' student from their saved transcripts, and update their totals to /25?\n\nThis is safe to run again later.')) return;
+  if(!confirm('Recompute the word-count score for every '+CLASSMETA[cls]+' student from their saved transcripts, and update their totals?\n\nEach record keeps its own scale (class /25, tests /30). This is safe to run again later.')) return;
   if(msg){ msg.className='hint'; msg.textContent='Recomputing…'; }
   const roster=ROSTERS[cls]||[];
   let changed=0, students=0;
@@ -1682,19 +1739,20 @@ async function backfillWordScores(cls){
     if(!d || !d.evals || !d.evals.length) continue;
     let touched=false;
     d.evals.forEach(ev=>{
-      const w=wordScore(ev.transcript||'', ev.unit);
+      const SC=scaleForMode(evMode(ev));          // this record's own scale
+      const w=wordScore(ev.transcript||'', ev.unit, SC.words);
       const wc=Math.max(0, countWords(ev.transcript||'') - _fillerCount(ev.transcript||''));
       // recompute total from components so re-running can't double-count
       const base=(Number(ev.pron)||0)+(Number(ev.phrase)||0)+(Number(ev.grammar)||0);
       const newTotal=base+w;
-      if(ev.words!==w || ev.wordCount!==wc || ev.total!==newTotal){ ev.words=w; ev.wordCount=wc; ev.total=newTotal; touched=true; }
+      if(ev.words!==w || ev.wordCount!==wc || ev.total!==newTotal || ev.max!==SC.total){ ev.words=w; ev.wordCount=wc; ev.total=newTotal; ev.max=SC.total; touched=true; }
     });
     if(touched){ try{ await saveDoc(id,d); changed++; }catch(e){} }
     students++;
     if(msg) msg.textContent='Recomputing… '+students+'/'+roster.length;
   }
-  if(msg) msg.textContent='Done — updated '+changed+' student record(s). Totals are now /25.';
-  try{ renderRoster(cls, await classDocs(cls)); }catch(e){}
+  if(msg) msg.textContent='Done — updated '+changed+' student record(s).';
+  try{ renderRoster(cls, teacherViewMode, await classDocs(cls)); }catch(e){}
 }
 
 async function teacherStudent(cls,sn){
@@ -1704,17 +1762,18 @@ async function teacherStudent(cls,sn){
   const rows=ev.map((e,i)=>({e:e, trial:(e.trial!=null?e.trial:i+1)})).reverse().map(o=>`<tr class="trow">
       <td class="num">${ordinal(o.trial)}</td>
       <td>${new Date(o.e.ts).toLocaleString('en-GB')}</td>
+      <td>${isTestMode(evMode(o.e))?'<b>'+TESTS[evMode(o.e)].label+'</b>':'Class'}</td>
       <td>${esc(evUnitText(o.e.unit,o.e.unitTitle))}</td>
-      <td class="num">${o.e.pron}</td><td class="num">${o.e.phrase}</td><td class="num">${o.e.grammar!=null?o.e.grammar:'—'}</td><td class="num">${o.e.words!=null?o.e.words:'—'}</td><td class="num">${o.e.total}/25</td></tr>
-    <tr class="trow2"><td colspan="8">
+      <td class="num">${o.e.pron}</td><td class="num">${o.e.phrase}</td><td class="num">${o.e.grammar!=null?o.e.grammar:'—'}</td><td class="num">${o.e.words!=null?o.e.words:'—'}</td><td class="num">${o.e.total}/${evMax(o.e)}</td></tr>
+    <tr class="trow2"><td colspan="9">
       <div class="hint" style="margin:0 0 4px">Words: ${o.e.wordCount!=null?o.e.wordCount:'—'} · Target phrases: ${o.e.phrases&&o.e.phrases.length?o.e.phrases.map(esc).join(' · '):'—'}</div>
       <details><summary>Transcript</summary><div class="transcript" style="margin-top:6px">${esc(o.e.transcript||'')}</div></details>
     </td></tr>`).join('');
   c.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:10px">
       <h2 style="margin:0;font-size:20px">${esc(sn)}</h2>
-      <button class="ghost" onclick="renderTeacher('${cls}')">‹ Back to list</button></div>
+      <button class="ghost" onclick="renderTeacher('${cls}','${teacherViewMode}')">‹ Back to list</button></div>
     <p class="hint">${CLASSMETA[cls]} · ${ev.length} evaluation(s)${d?'':' · no account yet'}</p>
-    ${ev.length?`<table><thead><tr><th>Trial</th><th>When</th><th>Unit</th><th>Pron.</th><th>Phrase</th><th>Gram.</th><th>Words</th><th>Total</th></tr></thead><tbody>${rows}</tbody></table>`:'<p class="empty">No evaluations submitted yet.</p>'}
+    ${ev.length?`<table><thead><tr><th>Trial</th><th>When</th><th>Mode</th><th>Unit</th><th>Pron.</th><th>Phrase</th><th>Gram.</th><th>Words</th><th>Total</th></tr></thead><tbody>${rows}</tbody></table>`:'<p class="empty">No evaluations submitted yet.</p>'}
     <div class="subcard">
       <label>Set / edit password</label>
       <div class="row"><div><input type="text" id="spw" placeholder="New password" autocomplete="off"></div>
