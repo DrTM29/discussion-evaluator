@@ -1521,10 +1521,11 @@ function renderRoster(cls, mode, docs){
   const bestByUnit={};
   let allTotals=[], bestTotals=[];
   const colBestSums={}, colBestCounts={};   // per-unit column averages (of best scores)
+  const subsByUnit={};                       // per-unit total number of submissions
   (docs||[]).forEach(d=>{
     const ev=(d.evals||[]).filter(e=>evMode(e)===mode);
     const fb={};
-    ev.forEach(e=>{ const t=Number(e.total)||0; if(fb[e.unit]===undefined || t>fb[e.unit]) fb[e.unit]=t; allTotals.push(t); });
+    ev.forEach(e=>{ const t=Number(e.total)||0; if(fb[e.unit]===undefined || t>fb[e.unit]) fb[e.unit]=t; allTotals.push(t); subsByUnit[e.unit]=(subsByUnit[e.unit]||0)+1; });
     bestByUnit[d.sn]=fb;
     const bests=ev.map(e=>Number(e.total)||0);
     if(bests.length) bestTotals.push(Math.max.apply(null,bests));
@@ -1559,6 +1560,15 @@ function renderRoster(cls, mode, docs){
       <td class="num" style="font-weight:700;color:var(--brand)">${footAvg==null?'—':r1(footAvg)}</td>
       <td></td></tr>`;
 
+  // submissions row: how many submissions each unit received (all attempts, not just best)
+  const subCells=units.map(u=>`<td class="num" style="color:var(--muted)">${subsByUnit[u]||0}</td>`).join('');
+  const subTotal=units.reduce((n,u)=>n+(subsByUnit[u]||0),0);
+  const subRow=`<tr>
+      <td class="hint" style="font-weight:600">Submissions</td>
+      ${subCells}
+      <td class="num" style="font-weight:600;color:var(--muted)">${subTotal}</td>
+      <td></td></tr>`;
+
   const headUnitCols=units.map(u=>`<th class="num" title="${esc(unitLabel(u))}">${unitShort(u)}</th>`).join('');
 
   // summary stat cards
@@ -1573,7 +1583,7 @@ function renderRoster(cls, mode, docs){
   area.innerHTML=stats
     + `<p class="hint">${CLASSMETA[cls]} · <b>${modeLabel(mode)}</b> · each cell is the student’s <b>best</b> score (/${_MAX}) for that unit — their highest across all attempts${isTestMode(mode)?' in this test':''}; columns are ${cls==='fri5'?'activities A1–A3':'units'}. The right column averages each student’s best scores; the bottom row is the class average per unit. Tap <b>View</b> for details and password controls. <span class="hint" id="rosterLive" style="color:var(--good)">· live</span></p>`
     + `<div style="overflow-x:auto"><table class="gridtable"><thead><tr><th>Student</th>${headUnitCols}<th class="num">Avg&nbsp;(best)</th><th></th></tr></thead>`
-    + `<tbody>${bodyRows}</tbody><tfoot>${footRow}</tfoot></table></div>`;
+    + `<tbody>${bodyRows}</tbody><tfoot>${footRow}${subRow}</tfoot></table></div>`;
 }
 
 // Periodically re-fetch the class and update just the roster area, so sign-ins
