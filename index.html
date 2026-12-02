@@ -1445,7 +1445,7 @@ async function renderTeacher(cls, mode){
   const units=unitsFor(cls, mode);
   const sc=scaleForMode(mode);
   c.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:10px">
-      <h2 style="margin:0;font-size:20px">Teacher dashboard</h2>
+      <h2 style="margin:0;font-size:20px">Teacher dashboard <span class="hint" style="font-weight:400;font-size:12px;opacity:.6">v4 · submissions row</span></h2>
       <button class="ghost" onclick="viewLogin()">Sign out</button></div>
     <div class="tabs">${tabs}</div>
     ${modesForClass(cls).length>1?`<div class="tabs" style="margin-top:-4px">${modeBtns}</div>`:''}
